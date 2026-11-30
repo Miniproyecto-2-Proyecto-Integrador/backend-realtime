@@ -1,4 +1,6 @@
 import { registrarEventos } from "./Salas/tiempoReal.js";
+import { leerCapacidadAv } from "./Salas/Domain/configuracionIce.js";
+import { crearProveedorIce } from "./config/proveedorIce.js";
 import express from "express";
 import cors from "cors";
 import { createServer } from "node:http";
@@ -27,10 +29,13 @@ const io = new Server(server, {
   cors: { origin: allowedOrigins },
   // Si un cliente pierde la conexión menos de dos minutos, al volver recupera
   // sus salas y los eventos que se perdió.
-  connectionStateRecovery: { maxDisconnectionDuration: 2 * 60 * 1000 },
+  connectionStateRecovery: { maxDisconnectionDuration: 2 * 60 * 1000, skipMiddlewares: false },
 });
 
-registrarEventos(io, { auth, db });
+registrarEventos(io, { auth, db, av: {
+  capacidad: leerCapacidadAv(process.env.WEBRTC_MAX_PARTICIPANTES),
+  proveedorIce: crearProveedorIce(process.env),
+} });
 
 app.use(cors({ origin: allowedOrigins }));
 app.use(express.json());
