@@ -34,8 +34,9 @@ ausente, inválido, revocado o expirado recibe connect_error.
 | chat:enviar | { id, texto } | Persiste el mensaje y lo entrega al resto de la sala |
 
 Los eventos aceptan un callback que recibe { ok, data?, error? }. El servidor
-emite sala:presencia con { id, cantidad }, sala:actualizada con { id, nombre },
-sala:eliminada con { id } y chat:mensaje con { id, salaId, autor, texto }.
+emite `sala:presencia` con `id`, `cantidad`, `participantes` y `cambio` opcional,
+`sala:actualizada`, `sala:eliminada` y `chat:mensaje`. Consulta
+[TS-03](docs/TS-03.md) para el contrato AV y la correlación por `participanteId`.
 
 Las salas se crean y se listan por REST en /api/salas. Firestore almacena las
 salas en rooms y el chat en rooms/{id}/messages. Una sala en eliminación
@@ -45,15 +46,10 @@ propias y, en salas ajenas, conserva el texto y sustituye el autor por
 
 ## Docker Compose para los tres servicios
 
-Clona frontend, backend-api y backend-realtime en el mismo directorio. Crea
-los .env de los tres a partir de sus ejemplos. Usa la misma ruta absoluta
-de credenciales de servidor para los dos backends, y configura las variables
-VITE_FIREBASE_* públicas del SDK web en el .env del frontend. Desde este
-repositorio, ejecuta:
-
-    docker compose --env-file .env --env-file ../frontend/.env -f docker-compose.full.yml up --build
-
-El frontend abre en http://localhost:8080, la API en http://localhost:3000 y
-Realtime en http://localhost:3001.
+Ubica `frontend`, `backend-api` y el worktree de Realtime en el mismo
+directorio. Ejecuta Compose desde el worktree que contiene TS-03. Lee las
+[instrucciones de Docker y Swagger](docs/DOCKER.md) para preparar los archivos
+privados, elegir puertos libres, validar el modelo sin imprimir secretos y
+retirar solo los contenedores del proyecto de prueba.
 
 Compatibilidad TS-02 / US-06: los eventos aceptan IDs nuevos de 8 caracteres URL-safe (letras, números, guion y guion bajo), además de los IDs alfanuméricos existentes de 20 caracteres. Desplegar este servicio y el frontend compatible antes de que la API empiece a generar IDs cortos. Pruebas: `npm run build` y `node --test tests/idSala.test.mjs`.
