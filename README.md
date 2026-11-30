@@ -16,6 +16,10 @@ Para desarrollo, ejecuta npm ci y npm run dev. Para levantar Realtime en
 contenedor, ejecuta docker compose up --build. Los cambios del sprint se publican
 desde el Dockerfile tras integrar el PR.
 
+Audio y video usan la configuración ICE de Realtime. `.env.example` deja AV
+desactivado por defecto. Consulta [TS-03](docs/TS-03.md) para habilitar STUN o
+TURN, clasificar las credenciales y verificar una ruta retransmitida.
+
 ## Contrato de Socket.IO
 
 El cliente conecta enviando el ID token de Firebase en auth.token. Un token
