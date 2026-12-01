@@ -1,8 +1,10 @@
+import { createHmac, randomBytes } from "node:crypto";
 import type { Auth } from "firebase-admin/auth";
 import { Timestamp, type DocumentSnapshot, type Firestore } from "firebase-admin/firestore";
 import type { Server } from "socket.io";
 import { esIdSalaValido } from "./Domain/idSala.js";
 import { construirParticipantes, type ParticipanteSocket } from "./Domain/presencia.js";
+import { crearAudioVideo, type OpcionesAv } from "./audioVideo.js";
 
 type Respuesta = (resultado: { ok: boolean; error?: string; data?: object }) => void;
 // Solo se comparte un avatar con forma de texto corto (el perfil admite hasta 300 caracteres).
@@ -14,9 +16,14 @@ type Cambio = { tipo: "entro" | "salio"; nombre: string };
 // borrado de la cuenta del anfitrión o por los eventos antiguos del socket).
 type Vigilancia = { baja: () => void; nombre: string; propietarioUid: string };
 
-export function registrarEventos(io: Server, { auth, db }: { auth: Auth; db: Firestore }) {
+export function registrarEventos(io: Server, { auth, db, av }: { auth: Auth; db: Firestore; av?: OpcionesAv }) {
   const rooms = db.collection("rooms");
   const vigiladas = new Map<string, Vigilancia>();
+  const audioVideo = crearAudioVideo(av);
+  const ingresosAv = new WeakMap<object, Map<string, symbol>>();
+  const claveParticipante = randomBytes(32);
+  const participanteId = (salaId: string, uid: string) =>
+    createHmac("sha256", claveParticipante).update(JSON.stringify([salaId, uid])).digest("base64url");
 
   io.use(async (socket, next) => {
     const token: unknown = socket.handshake.auth.token;
@@ -27,6 +34,10 @@ export function registrarEventos(io: Server, { auth, db }: { auth: Auth; db: Fir
 
     try {
       const session = await auth.verifyIdToken(token, true);
+      if (socket.recovered && socket.data.uid !== session.uid) {
+        next(new Error("No autorizado: la recuperación pertenece a otra sesión"));
+        return;
+      }
       socket.data.uid = session.uid;
       socket.data.exp = session.exp;
     } catch {
@@ -51,7 +62,10 @@ export function registrarEventos(io: Server, { auth, db }: { auth: Auth; db: Fir
     vigiladas.set(id, vigilancia);
     vigilancia.baja = rooms.doc(id).onSnapshot(
       (actual) => {
+        if (vigiladas.get(id) !== vigilancia) return;
         if (!actual.exists || actual.get("eliminando")) {
+          for (const socket of socketsDe(id)) ingresosAv.get(socket)?.delete(id);
+          audioVideo.retirarSala(id);
           io.to(id).emit("sala:eliminada", { id });
           io.in(id).socketsLeave(id);
           detenerVigilancia(id);
@@ -65,6 +79,7 @@ export function registrarEventos(io: Server, { auth, db }: { auth: Auth; db: Fir
         }
       },
       (error) => {
+        if (vigiladas.get(id) !== vigilancia) return;
         console.error("Se perdió la vigilancia de la sala", (error as { code?: string }).code);
         detenerVigilancia(id);
       },
@@ -81,7 +96,7 @@ export function registrarEventos(io: Server, { auth, db }: { auth: Auth; db: Fir
     const lista: ParticipanteSocket[] = socketsDe(id)
       .filter((socket) => socket.data.uid && socket.data.nombre)
       .map((socket) => ({ uid: socket.data.uid as string, nombre: socket.data.nombre as string, avatar: socket.data.avatar as string | undefined }));
-    return construirParticipantes(lista, vigiladas.get(id)?.propietarioUid);
+    return construirParticipantes(lista, vigiladas.get(id)?.propietarioUid, (uid) => participanteId(id, uid));
   };
 
   const uidEnSala = (id: string, uid: string, exceptoSocketId?: string) =>
@@ -101,6 +116,18 @@ export function registrarEventos(io: Server, { auth, db }: { auth: Auth; db: Fir
   io.on("connection", (socket) => {
     const uid = socket.data.uid as string;
     const perfil = db.collection("users").doc(uid);
+    const ingresos = new Map<string, symbol>();
+    ingresosAv.set(socket, ingresos);
+    audioVideo.registrar(socket, ingresos, async (id) => {
+      const [sala, usuario] = await db.getAll(rooms.doc(id), perfil);
+      if (!sala.exists || sala.get("eliminando") || !usuario.exists || usuario.get("eliminando")) return;
+      return {
+        participanteId: participanteId(id, uid),
+        nombre: usuario.get("username") as string,
+        avatar: textoAvatar(usuario.get("avatar")),
+        esAnfitrion: sala.get("propietarioUid") === uid,
+      };
+    });
     const responder = (ack: unknown, error?: string, data?: object) => {
       if (typeof ack === "function") (ack as Respuesta)({ ok: !error, ...(error && { error }), ...(data && { data }) });
     };
@@ -113,14 +140,17 @@ export function registrarEventos(io: Server, { auth, db }: { auth: Auth; db: Fir
       if (ids.length === 0) return;
       try {
         const usuario = await perfil.get();
+        if (!socket.connected) return;
         if (!usuario.exists || usuario.get("eliminando")) {
-          ids.forEach((id) => socket.leave(id));
+          ids.filter((id) => !ingresos.has(id)).forEach((id) => socket.leave(id));
           return;
         }
         socket.data.nombre = usuario.get("username");
         socket.data.avatar = textoAvatar(usuario.get("avatar"));
         for (const id of ids) {
           const sala = await rooms.doc(id).get();
+          if (!socket.connected) return;
+          if (ingresos.has(id) || !socket.rooms.has(id)) continue;
           if (!sala.exists || sala.get("eliminando")) {
             socket.emit("sala:eliminada", { id });
             await socket.leave(id);
@@ -153,6 +183,9 @@ export function registrarEventos(io: Server, { auth, db }: { auth: Auth; db: Fir
           yaEstaba || uidEnSala(id, uid, socket.id) ? undefined : { tipo: "entro", nombre };
         vigilarSala(id, sala);
         await socket.join(id);
+        if (socket.connected && socket.rooms.has(id) && vigiladas.has(id) && !ingresos.has(id)) {
+          ingresos.set(id, Symbol());
+        }
         notificarPresencia(id, cambio);
         responder(ack, undefined, {
           id, nombre: sala.get("nombre"),
@@ -168,6 +201,8 @@ export function registrarEventos(io: Server, { auth, db }: { auth: Auth; db: Fir
     socket.on("sala:salir", async (id: unknown, ack: unknown) => {
       if (!esIdSalaValido(id)) return responder(ack, "El ID de sala no es válido.");
       const estaba = socket.rooms.has(id);
+      ingresos.delete(id);
+      audioVideo.retirarSocket(id, socket);
       await socket.leave(id);
       const nombre = socket.data.nombre as string | undefined;
       notificarPresencia(id, estaba && nombre && !uidEnSala(id, uid) ? { tipo: "salio", nombre } : undefined);
@@ -258,6 +293,8 @@ export function registrarEventos(io: Server, { auth, db }: { auth: Auth; db: Fir
     let salasAlSalir: string[] = [];
     socket.on("disconnecting", () => {
       salasAlSalir = [...socket.rooms].filter((id) => id !== socket.id);
+      ingresos.clear();
+      salasAlSalir.forEach((id) => audioVideo.retirarSocket(id, socket));
     });
     socket.on("disconnect", () => {
       const nombre = socket.data.nombre as string | undefined;
