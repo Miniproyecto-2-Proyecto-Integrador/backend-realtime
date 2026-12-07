@@ -341,6 +341,35 @@ test('medios, salida y desconexión actualizan snapshots y retiran pares', async
   assert.deepEqual((await aviso).pares, []);
 });
 
+test('publica el estado de presentación sin recrear pares y lo incluye al entrar tarde', async () => {
+  const { ana, luis, b, parId } = await dosPares();
+  const estadoDeLuis = (estado) => estado.participantes.find(
+    (participante) => participante.conexionAvId === b.conexionAvId,
+  ).medios;
+  const medios = { camara: 'inactivo', microfono: 'activo' };
+
+  const invalido = await acuse(luis, 'av:medios', { ...identidad(b), medios: { ...medios, presentando: 'sí' } });
+  assert.equal(invalido.codigo, 'SENAL_INVALIDA');
+
+  let aviso = esperar(ana, 'av:estado-sala');
+  const inicio = await acuse(luis, 'av:medios', { ...identidad(b), medios: { ...medios, presentando: true } });
+  assert.equal(inicio.ok, true);
+  const actual = await aviso;
+  assert.equal(estadoDeLuis(actual).presentando, true);
+  assert.equal(actual.pares[0].parId, parId);
+
+  const zoe = await crear('zoe');
+  await unir(zoe);
+  const ingreso = await iniciar(zoe);
+  assert.equal(ingreso.ok, true);
+  assert.equal(estadoDeLuis(ingreso.data.estado).presentando, true);
+
+  aviso = esperar(ana, 'av:estado-sala');
+  const fin = await acuse(luis, 'av:medios', { ...identidad(b), medios: { ...medios, presentando: false } });
+  assert.equal(fin.ok, true);
+  assert.deepEqual(estadoDeLuis(await aviso), medios);
+});
+
 test('la recuperación del mismo Socket ID exige una generación AV nueva', async () => {
   const { ana, luis, a, b, parId } = await dosPares();
   const socketId = luis.id;
