@@ -1,5 +1,5 @@
 export type EstadoDispositivo = "activo" | "inactivo" | "no-disponible";
-export type Medios = { camara: EstadoDispositivo; microfono: EstadoDispositivo };
+export type Medios = { camara: EstadoDispositivo; microfono: EstadoDispositivo; presentando?: boolean };
 export type ParticipanteAv = { participanteId: string; conexionAvId: string; nombre: string; esAnfitrion: boolean; avatar?: string; medios: Medios };
 export type ParAv = { parId: string; remotoAvId: string; iniciadorAvId: string };
 export type EstadoSalaAv = { salaId: string; paraAvId: string; revision: number; participantes: ParticipanteAv[]; pares: ParAv[] };
@@ -38,9 +38,11 @@ const dispositivo = (valor: unknown): valor is EstadoDispositivo =>
 
 export function leerMedios(valor: unknown): Medios | undefined {
   const datos = objeto(valor);
-  if (!soloCampos(datos, ["camara", "microfono"])) return;
-  const { camara, microfono } = datos;
-  if (dispositivo(camara) && dispositivo(microfono)) return { camara, microfono };
+  if (!soloCampos(datos, ["camara", "microfono", "presentando"])) return;
+  const { camara, microfono, presentando } = datos;
+  if (!dispositivo(camara) || !dispositivo(microfono)) return;
+  if (presentando !== undefined && typeof presentando !== "boolean") return;
+  return { camara, microfono, ...(presentando === true && { presentando }) };
 }
 
 export const idAvValido = (valor: unknown): valor is string =>

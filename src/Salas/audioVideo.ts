@@ -201,7 +201,9 @@ export function crearAudioVideo({ capacidad = leerCapacidadAv(undefined), provee
     operar("av:medios", ["medios"], (datos, sala, participante, salaId, ack) => {
       const medios = leerMedios(datos.medios);
       if (!medios) return fallar(ack, "SENAL_INVALIDA");
-      if (medios.camara !== participante.medios.camara || medios.microfono !== participante.medios.microfono) {
+      if (medios.camara !== participante.medios.camara
+        || medios.microfono !== participante.medios.microfono
+        || medios.presentando !== participante.medios.presentando) {
         participante.medios = medios;
         publicar(salaId, sala);
       }
