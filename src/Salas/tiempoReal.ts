@@ -1,3 +1,4 @@
+import { crearLimiteChat } from "./limitarChat.js";
 import { createHmac, randomBytes } from "node:crypto";
 import type { Auth } from "firebase-admin/auth";
 import { Timestamp, type DocumentSnapshot, type Firestore } from "firebase-admin/firestore";
@@ -17,6 +18,7 @@ type Cambio = { tipo: "entro" | "salio"; nombre: string };
 type Vigilancia = { baja: () => void; nombre: string; propietarioUid: string };
 
 export function registrarEventos(io: Server, { auth, db, av }: { auth: Auth; db: Firestore; av?: OpcionesAv }) {
+  const permitirMensaje = crearLimiteChat();
   const rooms = db.collection("rooms");
   const vigiladas = new Map<string, Vigilancia>();
   const audioVideo = crearAudioVideo(av);
@@ -215,6 +217,7 @@ export function registrarEventos(io: Server, { auth, db, av }: { auth: Auth; db:
       if (!esIdSalaValido(id) || !socket.rooms.has(id)) return responder(ack, "Primero entra a la sala.");
       const contenido = typeof texto === "string" ? texto.trim() : "";
       if (!contenido || contenido.length > 2000) return responder(ack, "Escribe un mensaje de hasta 2000 caracteres.");
+      if (!permitirMensaje(uid)) return responder(ack, "Enviaste demasiados mensajes. Espera unos segundos e intenta de nuevo.");
       const salaRef = rooms.doc(id);
       const mensajeRef = salaRef.collection("messages").doc();
       const creadoEn = Timestamp.now();

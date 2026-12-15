@@ -612,3 +612,12 @@ test('ICE se entrega solo en acuse y un alta idempotente revalida vigencia', asy
   assert.equal(nueva.data.ice.iceServers[0].credential, credential);
   assert.equal(nueva.data.estado.pares.length, 1);
 });
+
+test('chat limita ráfagas por UID entre sockets sin persistir ni emitir el mensaje bloqueado', async () => {
+ const a=await crear('anfitrion');const b=await crear('anfitrion');const otro=await crear('luis');
+ await unir(a);await unir(b);await unir(otro);
+ const enviar=(c)=>new Promise(resolve=>c.emit('chat:enviar',{id:SALA,texto:'Hola'},resolve));
+ for(let i=0;i<20;i++) assert.equal((await enviar(i%2?a:b)).ok,true);
+ assert.equal((await enviar(b)).ok,false);assert.equal(mensajes.length,20);
+ assert.equal((await enviar(otro)).ok,true);assert.equal(mensajes.length,21);
+});
