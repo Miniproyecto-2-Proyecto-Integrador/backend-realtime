@@ -64,3 +64,6 @@ El chat acepta hasta 20 mensajes válidos por UID cada 10 segundos, compartidos 
 Contrato completo de chat, presencia, video y estados: [EVENTOS.md](docs/EVENTOS.md). Configuración detallada de ICE: [TS-03.md](docs/TS-03.md). Arranque de los tres servicios: [DOCKER.md](docs/DOCKER.md).
 
 Verificación: `npm ci`, `npm run build`, `node --test tests/*.test.mjs`.
+
+
+Firestore es una dependencia directa de ejecución (`@google-cloud/firestore`), además de Firebase Admin. Esto evita que npm omita el cliente como dependencia opcional al construir la imagen Linux.
