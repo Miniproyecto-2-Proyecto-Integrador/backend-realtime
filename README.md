@@ -53,3 +53,17 @@ privados, elegir puertos libres, validar el modelo sin imprimir secretos y
 retirar solo los contenedores del proyecto de prueba.
 
 Compatibilidad TS-02 / US-06: los eventos aceptan IDs nuevos de 8 caracteres URL-safe (letras, números, guion y guion bajo), además de los IDs alfanuméricos existentes de 20 caracteres. Desplegar este servicio y el frontend compatible antes de que la API empiece a generar IDs cortos. Pruebas: `npm run build` y `node --test tests/idSala.test.mjs`.
+
+
+## Sprint 6 — Seguridad y cierre (TS-05)
+
+Habilita US-01 a US-14. El cierre requiere probar los tres servicios en producción y registrar los commits desplegados; una compilación local no acredita estabilidad durante la demo.
+
+El chat acepta hasta 20 mensajes válidos por UID cada 10 segundos, compartidos entre pestañas y salas. El mensaje rechazado no se persiste ni se emite. Se conserva el contrato `{ ok: false, error }`. La señalización AV mantiene sus límites existentes por UID y conexión.
+
+Contrato completo de chat, presencia, video y estados: [EVENTOS.md](docs/EVENTOS.md). Configuración detallada de ICE: [TS-03.md](docs/TS-03.md). Arranque de los tres servicios: [DOCKER.md](docs/DOCKER.md).
+
+Verificación: `npm ci`, `npm run build`, `node --test tests/*.test.mjs`.
+
+
+Firestore es una dependencia directa de ejecución (`@google-cloud/firestore`), además de Firebase Admin. Esto evita que npm omita el cliente como dependencia opcional al construir la imagen Linux.
